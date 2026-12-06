@@ -47,6 +47,10 @@
         <h1 class="text-3xl font-light tracking-tight">Project Enquiries</h1>
       </div>
       <div class="flex gap-4">
+        <a href="/admin/clients" class="border border-surface-border rounded-lg px-4 py-3 text-center hover:border-accent/50 transition-colors">
+          <p class="font-mono text-2xl text-accent">&rarr;</p>
+          <p class="text-xs text-text-muted">Clients</p>
+        </a>
         <div class="border border-surface-border rounded-lg px-4 py-3 text-center">
           <p class="font-mono text-2xl text-accent">{filtered.length}</p>
           <p class="text-xs text-text-muted">Active</p>
