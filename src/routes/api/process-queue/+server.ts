@@ -60,7 +60,7 @@ export const POST: RequestHandler = async ({ request, platform, url }) => {
 
 				// Send email notification
 				if (relayToken && submission.title) {
-					sendEmail(assessmentReadyEmail(submission.name, submission.email, processedId, submission.title), relayToken).catch(() => {});
+					sendEmail(assessmentReadyEmail(submission.name, submission.email, processedId, submission.title, submission.accessKey), relayToken).catch(() => {});
 				}
 			}
 		}

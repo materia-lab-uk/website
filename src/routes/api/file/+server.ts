@@ -1,13 +1,8 @@
 import { error } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import { isAdmin } from '$lib/server/admin';
+import { canSeeProject } from '$lib/server/auth';
 
-export const GET: RequestHandler = async ({ url, platform, locals }) => {
-	const userId = locals.session?.userId;
-	if (!userId) {
-		throw error(401, 'You must be signed in');
-	}
-
+export const GET: RequestHandler = async ({ url, platform, locals, cookies }) => {
 	const r2 = platform?.env?.UPLOADS;
 	const kv = platform?.env?.SUBMISSIONS;
 	if (!r2 || !kv) {
@@ -26,8 +21,12 @@ export const GET: RequestHandler = async ({ url, platform, locals }) => {
 		throw error(404, 'Project not found');
 	}
 	const submission = JSON.parse(data);
-	if (submission.userId !== userId && !isAdmin(userId)) {
-		throw error(403, 'Access denied');
+	if (!canSeeProject(submission, locals, cookies)) {
+		throw error(404, 'Project not found');
+	}
+	// Only files that belong to this project.
+	if (!(submission.files || []).some((f: { key: string }) => f.key === key)) {
+		throw error(404, 'File not found');
 	}
 
 	const object = await r2.get(key);

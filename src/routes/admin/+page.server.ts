@@ -1,15 +1,9 @@
 import { error } from '@sveltejs/kit';
 import type { PageServerLoad } from './$types';
 import type { Submission } from '$lib/server/assess';
-import { isAdmin } from '$lib/server/admin';
 
 export const load: PageServerLoad = async ({ platform, locals }) => {
-	const userId = locals.session?.userId;
-	if (!userId) {
-		throw error(401, 'You must be signed in');
-	}
-
-	if (!isAdmin(userId)) {
+	if (!locals.admin) {
 		throw error(403, 'Admin access required');
 	}
 

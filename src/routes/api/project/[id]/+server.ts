@@ -1,13 +1,8 @@
 import { json, error } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import { isAdmin } from '$lib/server/admin';
+import { canSeeProject } from '$lib/server/auth';
 
-export const GET: RequestHandler = async ({ params, platform, locals }) => {
-	const userId = locals.session?.userId;
-	if (!userId) {
-		throw error(401, 'You must be signed in');
-	}
-
+export const GET: RequestHandler = async ({ params, platform, locals, cookies }) => {
 	const kv = platform?.env?.SUBMISSIONS;
 	if (!kv) {
 		throw error(503, 'Service unavailable');
@@ -20,8 +15,8 @@ export const GET: RequestHandler = async ({ params, platform, locals }) => {
 
 	const submission = JSON.parse(data);
 
-	if (submission.userId !== userId && !isAdmin(userId)) {
-		throw error(403, 'Access denied');
+	if (!canSeeProject(submission, locals, cookies)) {
+		throw error(404, 'Project not found');
 	}
 
 	return json({
@@ -33,8 +28,7 @@ export const GET: RequestHandler = async ({ params, platform, locals }) => {
 };
 
 export const PATCH: RequestHandler = async ({ params, request, platform, locals }) => {
-	const userId = locals.session?.userId;
-	if (!userId || !isAdmin(userId)) {
+	if (!locals.admin) {
 		throw error(403, 'Admin access required');
 	}
 

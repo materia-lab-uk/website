@@ -54,6 +54,8 @@
     step = Math.max(step - 1, 1);
   }
 
+  let honeypot = $state('');
+
   async function handleSubmit() {
     if (!ndaAgreed) {
       errorMsg = 'You must agree to the mutual NDA to proceed.';
@@ -65,6 +67,7 @@
       const formData = new FormData();
       Object.entries(form).forEach(([key, val]) => formData.append(key, val));
       formData.append('ndaAgreed', String(ndaAgreed));
+      formData.append('website', honeypot);
 
       if (files) {
         for (const file of files) {
@@ -137,6 +140,10 @@
       {/if}
 
       <form onsubmit={(e: Event) => { e.preventDefault(); handleSubmit(); }}>
+        <!-- Spam trap: hidden from people, filled in by bots. -->
+        <div style="position:absolute;left:-10000px;top:auto;width:1px;height:1px;overflow:hidden" aria-hidden="true">
+          <label>Website <input type="text" tabindex="-1" autocomplete="off" bind:value={honeypot} /></label>
+        </div>
 
         {#if step === 1}
           <!-- Step 1: About you -->

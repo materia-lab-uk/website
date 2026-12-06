@@ -1,14 +1,9 @@
 import { json, error } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import type { Submission } from '$lib/server/assess';
-import { isAdmin } from '$lib/server/admin';
+import { canSeeProject, randomId } from '$lib/server/auth';
 
-export const POST: RequestHandler = async ({ request, platform, locals }) => {
-	const userId = locals.session?.userId;
-	if (!userId) {
-		throw error(401, 'You must be signed in');
-	}
-
+export const POST: RequestHandler = async ({ request, platform, locals, cookies }) => {
 	const kv = platform?.env?.SUBMISSIONS;
 	const r2 = platform?.env?.UPLOADS;
 	if (!kv) {
@@ -34,11 +29,11 @@ export const POST: RequestHandler = async ({ request, platform, locals }) => {
 
 	const submission: Submission = JSON.parse(data);
 
-	if (submission.userId !== userId && !isAdmin(userId)) {
-		throw error(403, 'Access denied');
+	if (!canSeeProject(submission, locals, cookies)) {
+		throw error(404, 'Project not found');
 	}
 
-	const fileId = Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+	const fileId = randomId();
 	const key = `projects/${projectId}/chat/${fileId}/${file.name}`;
 
 	const uploadedFile = { name: file.name, key, size: file.size, type: file.type, source: 'chat' as const };
@@ -47,7 +42,7 @@ export const POST: RequestHandler = async ({ request, platform, locals }) => {
 		const buffer = await file.arrayBuffer();
 		await r2.put(key, buffer, {
 			httpMetadata: { contentType: file.type },
-			customMetadata: { userId, originalName: file.name },
+			customMetadata: { uploadedBy: locals.admin ? 'admin' : 'client', originalName: file.name },
 		});
 	}
 

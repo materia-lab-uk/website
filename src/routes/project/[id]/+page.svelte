@@ -1,6 +1,4 @@
 <script lang="ts">
-  import SignedIn from 'clerk-sveltekit/client/SignedIn.svelte';
-
   let { data } = $props();
   const { submission, isAdmin } = data;
   const a = submission.assessment;
@@ -31,7 +29,7 @@
     }
   }
 
-  async function sendMessage(user: { fullName?: string; firstName?: string }) {
+  async function sendMessage() {
     if ((!newMessage.trim() && !chatFile) || sending) return;
     sending = true;
     try {
@@ -56,7 +54,6 @@
           body: JSON.stringify({
             projectId: submission.id,
             content: newMessage.trim(),
-            userName: user.fullName || user.firstName || 'User',
           }),
         });
         if (res.ok) {
@@ -286,8 +283,7 @@
             {/if}
           </div>
 
-          <SignedIn let:user>
-            <div class="shrink-0">
+          <div class="shrink-0">
               {#if chatFile}
                 <div class="flex items-center gap-2 mb-2 text-sm text-text-muted">
                   <span class="font-mono text-accent">&#x1F4CE;</span>
@@ -295,7 +291,7 @@
                   <button type="button" onclick={() => { chatFile = null; }} class="text-xs text-accent hover:text-accent-dim shrink-0">&times;</button>
                 </div>
               {/if}
-              <form onsubmit={(e: Event) => { e.preventDefault(); sendMessage(user); }} class="flex gap-2">
+              <form onsubmit={(e: Event) => { e.preventDefault(); sendMessage(); }} class="flex gap-2">
                 <input
                   type="text"
                   bind:value={newMessage}
@@ -312,7 +308,6 @@
                 </button>
               </form>
             </div>
-          </SignedIn>
         </div>
       </div>
     </div>

@@ -3,10 +3,8 @@ declare global {
 	namespace App {
 		// interface Error {}
 		interface Locals {
-			session?: {
-				userId: string;
-				claims?: Record<string, unknown>;
-			};
+			admin: boolean;
+			adminEmail: string | null;
 		}
 		// interface PageData {}
 		// interface PageState {}
@@ -17,6 +15,8 @@ declare global {
 				ANTHROPIC_API_KEY: string;
 				CRON_SECRET: string;
 				EMAIL_RELAY_TOKEN: string;
+				ADMIN_ACCESS_AUD?: string;
+				ADMIN_EMAILS?: string;
 			};
 		}
 	}

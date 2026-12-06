@@ -42,7 +42,10 @@ export interface UploadedFile {
 
 export interface Submission {
 	id: string;
-	userId: string;
+	/** Secret that lets the enquirer see the project (cookie or ?k= link). Missing on pre-Dec-2026 projects. */
+	accessKey?: string;
+	/** Clerk user id on pre-Dec-2026 projects; unused now. */
+	userId?: string;
 	name: string;
 	email: string;
 	company?: string;
