@@ -3,9 +3,8 @@
 	import favicon from '$lib/assets/favicon.svg';
 	import Logo from '$lib/components/Logo.svelte';
 
-	let { children, data } = $props();
+	let { children } = $props();
 	let menuOpen = $state(false);
-	const { isAdmin } = data;
 </script>
 
 <svelte:head>
@@ -42,9 +41,6 @@
 			<a href="/#services" class="text-sm text-text-muted hover:text-accent transition-colors">Services</a>
 			<a href="/#about" class="text-sm text-text-muted hover:text-accent transition-colors">About</a>
 			<a href="/blog" class="text-sm text-text-muted hover:text-accent transition-colors">Blog</a>
-			{#if isAdmin}
-				<a href="/admin" class="text-sm text-text-muted hover:text-accent transition-colors">Admin</a>
-			{/if}
 			<a href="/start" class="text-sm px-4 py-2 bg-accent text-surface font-medium rounded hover:bg-accent-dim transition-colors">
 				Start a project
 			</a>
@@ -69,9 +65,6 @@
 			<a href="/#services" onclick={() => { menuOpen = false; }} class="text-sm text-text-muted hover:text-accent transition-colors">Services</a>
 			<a href="/#about" onclick={() => { menuOpen = false; }} class="text-sm text-text-muted hover:text-accent transition-colors">About</a>
 			<a href="/blog" onclick={() => { menuOpen = false; }} class="text-sm text-text-muted hover:text-accent transition-colors">Blog</a>
-			{#if isAdmin}
-				<a href="/admin" onclick={() => { menuOpen = false; }} class="text-sm text-text-muted hover:text-accent transition-colors">Admin</a>
-			{/if}
 			<a href="/start" onclick={() => { menuOpen = false; }} class="text-sm px-4 py-2 bg-accent text-surface font-medium rounded hover:bg-accent-dim transition-colors text-center">
 				Start a project
 			</a>

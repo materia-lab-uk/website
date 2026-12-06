@@ -2,7 +2,7 @@ import { error } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { canSeeProject } from '$lib/server/auth';
 
-export const GET: RequestHandler = async ({ url, platform, locals, cookies }) => {
+export const GET: RequestHandler = async ({ url, platform, cookies }) => {
 	const r2 = platform?.env?.UPLOADS;
 	const kv = platform?.env?.SUBMISSIONS;
 	if (!r2 || !kv) {
@@ -21,7 +21,7 @@ export const GET: RequestHandler = async ({ url, platform, locals, cookies }) =>
 		throw error(404, 'Project not found');
 	}
 	const submission = JSON.parse(data);
-	if (!canSeeProject(submission, locals, cookies)) {
+	if (!canSeeProject(submission, cookies)) {
 		throw error(404, 'Project not found');
 	}
 	// Only files that belong to this project.

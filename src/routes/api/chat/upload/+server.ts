@@ -3,7 +3,7 @@ import type { RequestHandler } from './$types';
 import type { Submission } from '$lib/server/assess';
 import { canSeeProject, randomId } from '$lib/server/auth';
 
-export const POST: RequestHandler = async ({ request, platform, locals, cookies }) => {
+export const POST: RequestHandler = async ({ request, platform, cookies }) => {
 	const kv = platform?.env?.SUBMISSIONS;
 	const r2 = platform?.env?.UPLOADS;
 	if (!kv) {
@@ -29,7 +29,7 @@ export const POST: RequestHandler = async ({ request, platform, locals, cookies 
 
 	const submission: Submission = JSON.parse(data);
 
-	if (!canSeeProject(submission, locals, cookies)) {
+	if (!canSeeProject(submission, cookies)) {
 		throw error(404, 'Project not found');
 	}
 
@@ -42,7 +42,7 @@ export const POST: RequestHandler = async ({ request, platform, locals, cookies 
 		const buffer = await file.arrayBuffer();
 		await r2.put(key, buffer, {
 			httpMetadata: { contentType: file.type },
-			customMetadata: { uploadedBy: locals.admin ? 'admin' : 'client', originalName: file.name },
+			customMetadata: { uploadedBy: 'client', originalName: file.name },
 		});
 	}
 

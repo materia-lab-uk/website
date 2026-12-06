@@ -39,7 +39,7 @@ export function newSubmissionEmail(name: string, projectId: string, description:
 				<div style="background: #f5f5f5; padding: 16px; border-radius: 8px; margin: 16px 0;">
 					<p style="margin: 0; color: #333;">${escapeHtml(description.slice(0, 300))}${description.length > 300 ? '...' : ''}</p>
 				</div>
-				<a href="https://materia-lab.uk/project/${projectId}" style="display: inline-block; background: #00cc77; color: #050810; padding: 12px 24px; border-radius: 6px; text-decoration: none; font-weight: bold;">View Project</a>
+				<a href="https://app.materia-lab.uk/#/enquiries/${projectId}" style="display: inline-block; background: #00cc77; color: #050810; padding: 12px 24px; border-radius: 6px; text-decoration: none; font-weight: bold;">View Project</a>
 			</div>
 		`,
 	};

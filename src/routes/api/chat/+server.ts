@@ -48,7 +48,7 @@ ${submission.assessment ? `\nAssessment summary: ${(submission.assessment as Rec
 	return messages;
 }
 
-export const POST: RequestHandler = async ({ request, platform, locals, cookies }) => {
+export const POST: RequestHandler = async ({ request, platform, cookies }) => {
 	const kv = platform?.env?.SUBMISSIONS;
 	const apiKey = platform?.env?.ANTHROPIC_API_KEY;
 	if (!kv) {
@@ -71,16 +71,16 @@ export const POST: RequestHandler = async ({ request, platform, locals, cookies 
 
 	const submission: Submission = JSON.parse(data);
 
-	// Only the enquirer (holding the project's key) or admin can chat
-	if (!canSeeProject(submission, locals, cookies)) {
+	// Only the enquirer (holding the project's key); staff reply from app.materia-lab.uk
+	if (!canSeeProject(submission, cookies)) {
 		throw error(404, 'Project not found');
 	}
 
 	// Save user message
 	const message: Message = {
 		id: randomId(),
-		userId: locals.admin ? 'admin' : 'client',
-		userName: locals.admin ? 'Dr Nicole Martin' : submission.name || 'Client',
+		userId: 'client',
+		userName: submission.name || 'Client',
 		content: String(content),
 		createdAt: new Date().toISOString(),
 	};
@@ -93,7 +93,7 @@ export const POST: RequestHandler = async ({ request, platform, locals, cookies 
 	const MAX_AI_MESSAGES = 4;
 	const aiMessageCount = submission.messages.filter((m: Message) => m.userId === 'ai').length;
 	let aiMessage: Message | null = null;
-	if (apiKey && !locals.admin && aiMessageCount < MAX_AI_MESSAGES) {
+	if (apiKey && aiMessageCount < MAX_AI_MESSAGES) {
 		try {
 			const client = new Anthropic({ apiKey });
 			const chatMessages = buildChatMessages(submission);
