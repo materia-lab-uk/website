@@ -1,6 +1,4 @@
-import Anthropic from '@anthropic-ai/sdk';
-
-const SYSTEM_PROMPT = `You are producing an initial project analysis on behalf of Materia Lab, a boutique engineering and technology consultancy founded by Dr Nicole Martin. Nicole has 12+ years across Formula One, aerospace, robotics, and product development. She designs complete embedded robotic systems from the ground up: mechanical, electronic, PCB, firmware, control systems, and software.
+export const ASSESS_SYSTEM_PROMPT = `You are producing an initial project analysis on behalf of Materia Lab, a boutique engineering and technology consultancy founded by Dr Nicole Martin. Nicole has 12+ years across Formula One, aerospace, robotics, and product development. She designs complete embedded robotic systems from the ground up: mechanical, electronic, PCB, firmware, control systems, and software.
 
 This analysis will be read by the CLIENT — the person who submitted the enquiry. Write it addressed to them directly. Do NOT write instructions for the consultant (e.g. "Contact client" or "Schedule a call with them"). Instead, frame everything as what the client should expect and what their next steps are.
 
@@ -62,16 +60,62 @@ export interface Submission {
 	title: string | null;
 	assessment: Record<string, unknown> | null;
 	messages: Message[];
+	/** Set when the enquirer has posted a chat message that Aeris has not answered yet. */
+	chatPending?: boolean;
+	/** Earliest time (ISO) Aeris may pick this up again (set when deferred for low tokens or the daily cap). */
+	notBefore?: string;
 }
 
-export async function generateAssessment(submission: Submission, apiKey: string): Promise<Record<string, unknown> | null> {
-	try {
-		const client = new Anthropic({ apiKey });
-		const fileInfo = submission.files?.length
-			? `\n\nAttached files:\n${submission.files.map((f) => `- ${f.name} (${f.type}, ${Math.round(f.size / 1024)}KB)`).join('\n')}`
-			: '';
+export const CHAT_SYSTEM_PROMPT = `You are an AI assistant for Materia Lab, a boutique engineering and technology consultancy founded by Dr Nicole Martin. You are chatting with a client who has submitted a project enquiry.
 
-		const userMessage = `New project enquiry:
+Your role is to ask clarifying follow-up questions to better understand the project. The more detail you gather here, the better Nicole can prepare for the discovery call.
+
+How the process works:
+- The client has submitted a project and received an AI-generated assessment
+- This chat is for gathering additional technical detail and answering questions about the assessment
+- The next step for the client is to book a discovery call with Nicole using the link on this page
+- Nicole reads this chat before the call, so anything discussed here saves time
+- You do NOT know Nicole's schedule or availability — never promise timelines for when Nicole will respond or reach out
+- If the client asks when they can speak to Nicole, tell them to book a discovery call using the button on this page
+
+Guidelines:
+- Ask one or two focused questions at a time, not a long list
+- Dig into technical requirements, constraints, and priorities
+- If something is vague, ask for specifics
+- If you spot potential issues or risks, flag them constructively
+- Keep responses concise (2-4 sentences typically)
+- Be warm but professional
+- You can reference the project assessment if one exists
+- NEVER make up timelines, promises, or commitments on Nicole's behalf
+- NEVER say Nicole will "reach out" or "be in touch" — the client books the call themselves`;
+
+export function buildChatMessages(submission: Submission) {
+	const context = `Project: ${submission.title || 'Untitled'}
+Description: ${submission.description}
+Stage: ${submission.stage || 'Not specified'}
+Budget: ${submission.budget || 'Not specified'}
+Timeline: ${submission.timeline || 'Not specified'}
+${submission.assessment ? `\nAssessment summary: ${(submission.assessment as Record<string, unknown>).summary}` : ''}`;
+
+	const messages: { role: 'user' | 'assistant'; content: string }[] = [
+		{ role: 'user', content: `[Project context]\n${context}` },
+		{ role: 'assistant', content: 'Thanks for submitting your project. I\'ve reviewed the details — let me know if you have any questions about the assessment, or I can ask some follow-up questions to help Nicole prepare a more detailed proposal.' },
+	];
+
+	for (const msg of submission.messages || []) {
+		const role = msg.userName === 'Materia Lab AI' ? 'assistant' as const : 'user' as const;
+		messages.push({ role, content: msg.content });
+	}
+
+	return messages;
+}
+
+
+export function buildAssessmentUserMessage(submission: Submission): string {
+	const fileInfo = submission.files?.length
+		? `\n\nAttached files:\n${submission.files.map((f) => `- ${f.name} (${f.type}, ${Math.round(f.size / 1024)}KB)`).join('\n')}`
+		: '';
+	return `New project enquiry:
 Name: ${submission.name}
 Email: ${submission.email}
 Company: ${submission.company || 'N/A'}
@@ -81,37 +125,40 @@ Desired timeline: ${submission.timeline || 'Not specified'}
 
 Project description:
 ${submission.description}${fileInfo}`;
+}
 
-		const response = await client.messages.create({
-			model: 'claude-haiku-4-5-20251001',
-			max_tokens: 1024,
-			system: SYSTEM_PROMPT,
-			messages: [{ role: 'user', content: userMessage }],
-		});
-
-		const text = response.content[0].type === 'text' ? response.content[0].text : '';
-		const jsonMatch = text.match(/\{[\s\S]*\}/);
-		if (jsonMatch) {
-			return JSON.parse(jsonMatch[0]);
-		}
-	} catch (e) {
-		console.error('Claude API error:', e);
+/** Pull the JSON object out of a model reply. Returns null if there isn't a usable one. */
+export function parseAssessment(text: string): Record<string, unknown> | null {
+	const m = text.match(/\{[\s\S]*\}/);
+	if (!m) return null;
+	try {
+		const obj = JSON.parse(m[0]);
+		return obj && typeof obj === 'object' && typeof obj.title === 'string' && typeof obj.summary === 'string' ? obj : null;
+	} catch {
+		return null;
 	}
-	return null;
 }
 
-const RATE_KEY = 'rate:last_generation';
-const RATE_INTERVAL_MS = 4 * 60 * 60 * 1000; // 4 hours
+// ---------------------------------------------------------------------------
+// Queue, processed by Aeris (Claude CLI on the VPS) rather than by an API key.
+// Aeris polls /api/aeris/claim; the website decides what is allowed.
+// ---------------------------------------------------------------------------
 
-export async function canGenerate(kv: KVNamespace, clientIp: string, ownerIp: string): Promise<boolean> {
-	if (clientIp === ownerIp) return true;
-	const last = await kv.get(RATE_KEY);
-	if (!last) return true;
-	return Date.now() - parseInt(last) >= RATE_INTERVAL_MS;
-}
+/** At most this many enquiries get an AI assessment per UTC day. */
+export const MAX_ASSESSMENTS_PER_DAY = 2;
+/** At most this many chat replies per UTC day, across all projects (chat is cheap but not free). */
+export const MAX_CHAT_REPLIES_PER_DAY = 10;
+/** At most this many AI chat replies per project. */
+export const MAX_AI_CHAT_MESSAGES = 4;
 
-export async function markGenerated(kv: KVNamespace): Promise<void> {
-	await kv.put(RATE_KEY, String(Date.now()), { expirationTtl: 60 * 60 * 24 });
+const DAY_TTL = 60 * 60 * 26;
+const SUB_TTL = 60 * 60 * 24 * 90;
+
+export const utcDay = (d = new Date()) => d.toISOString().slice(0, 10);
+/** 00:05 UTC on the next day: when a deferred item may be retried. */
+export function nextDayStart(now = new Date()): string {
+	const t = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1, 0, 5));
+	return t.toISOString();
 }
 
 export async function addToQueue(kv: KVNamespace, id: string): Promise<void> {
@@ -122,51 +169,125 @@ export async function addToQueue(kv: KVNamespace, id: string): Promise<void> {
 	}
 }
 
-export async function processQueue(kv: KVNamespace, apiKey: string): Promise<string | null> {
+export async function addToChatQueue(kv: KVNamespace, id: string): Promise<void> {
+	const queue = JSON.parse((await kv.get('chatqueue')) || '[]') as string[];
+	if (!queue.includes(id)) {
+		queue.push(id);
+		await kv.put('chatqueue', JSON.stringify(queue));
+	}
+}
+
+async function getCount(kv: KVNamespace, key: string): Promise<number> {
+	return Number((await kv.get(key)) || '0');
+}
+
+async function loadSub(kv: KVNamespace, id: string): Promise<Submission | null> {
+	const d = await kv.get(`submission:${id}`);
+	return d ? (JSON.parse(d) as Submission) : null;
+}
+
+async function saveSub(kv: KVNamespace, sub: Submission) {
+	await kv.put(`submission:${sub.id}`, JSON.stringify(sub), { expirationTtl: SUB_TTL });
+}
+
+export type Job =
+	| { type: 'assessment'; id: string; system: string; prompt: string }
+	| { type: 'chat'; id: string; system: string; messages: { role: 'user' | 'assistant'; content: string }[] };
+
+export type ClaimResult =
+	| { job: Job }
+	| { job: null; reason: 'empty' | 'daily_cap' | 'not_yet' };
+
+/**
+ * Hand Aeris the next piece of work, or say why there is none.
+ * Chat replies come first (a person is waiting), then assessments, oldest first.
+ * Assessments stop at the daily cap; anything over the cap simply stays queued for tomorrow.
+ */
+export async function claimNext(kv: KVNamespace, now = new Date()): Promise<ClaimResult> {
+	const today = utcDay(now);
+	let sawDeferred = false;
+
+	// Chat replies
+	const chatQueue = JSON.parse((await kv.get('chatqueue')) || '[]') as string[];
+	const chatDone = await getCount(kv, `aeris:chat:${today}`);
+	for (const id of [...chatQueue]) {
+		const sub = await loadSub(kv, id);
+		const aiCount = sub?.messages?.filter((m) => m.userId === 'ai').length ?? 0;
+		if (!sub || !sub.chatPending || sub.status !== 'ready' || aiCount >= MAX_AI_CHAT_MESSAGES) {
+			await dequeue(kv, 'chatqueue', id);
+			if (sub?.chatPending) {
+				sub.chatPending = false;
+				await saveSub(kv, sub);
+			}
+			continue;
+		}
+		if (sub.notBefore && new Date(sub.notBefore) > now) { sawDeferred = true; continue; }
+		if (chatDone >= MAX_CHAT_REPLIES_PER_DAY) { sawDeferred = true; break; }
+		return { job: { type: 'chat', id, system: CHAT_SYSTEM_PROMPT, messages: buildChatMessages(sub) } };
+	}
+
+	// Assessments
 	const queue = JSON.parse((await kv.get('queue')) || '[]') as string[];
-	if (queue.length === 0) return null;
-
-	const id = queue[0];
-	const data = await kv.get(`submission:${id}`);
-	if (!data) {
-		// Stale entry, remove and recurse
-		queue.shift();
-		await kv.put('queue', JSON.stringify(queue));
-		return processQueue(kv, apiKey);
+	const done = await getCount(kv, `aeris:assess:${today}`);
+	for (const id of [...queue]) {
+		const sub = await loadSub(kv, id);
+		if (!sub || sub.status === 'ready' || sub.status === 'archived') {
+			await dequeue(kv, 'queue', id);
+			continue;
+		}
+		if (sub.notBefore && new Date(sub.notBefore) > now) { sawDeferred = true; continue; }
+		if (done >= MAX_ASSESSMENTS_PER_DAY) return { job: null, reason: 'daily_cap' };
+		sub.status = 'processing';
+		await saveSub(kv, sub);
+		return { job: { type: 'assessment', id, system: ASSESS_SYSTEM_PROMPT, prompt: buildAssessmentUserMessage(sub) } };
 	}
+	return { job: null, reason: sawDeferred ? 'not_yet' : 'empty' };
+}
 
-	const submission: Submission = JSON.parse(data);
-	if (submission.status === 'ready') {
-		queue.shift();
-		await kv.put('queue', JSON.stringify(queue));
-		return id;
-	}
+async function dequeue(kv: KVNamespace, key: 'queue' | 'chatqueue', id: string) {
+	const q = JSON.parse((await kv.get(key)) || '[]') as string[];
+	const n = q.filter((x) => x !== id);
+	if (n.length !== q.length) await kv.put(key, JSON.stringify(n));
+}
 
-	// Mark processing
-	submission.status = 'processing';
-	await kv.put(`submission:${id}`, JSON.stringify(submission), { expirationTtl: 60 * 60 * 24 * 90 });
+/** Aeris finished an assessment. Counts toward today's cap. Returns the stored submission (for the welcome message and email). */
+export async function completeAssessment(kv: KVNamespace, id: string, assessment: Record<string, unknown>, now = new Date()): Promise<Submission | null> {
+	const sub = await loadSub(kv, id);
+	if (!sub || sub.status === 'ready') return sub;
+	sub.assessment = assessment;
+	sub.title = (assessment.title as string) || null;
+	sub.status = 'ready';
+	delete sub.notBefore;
+	await saveSub(kv, sub);
+	await dequeue(kv, 'queue', id);
+	const key = `aeris:assess:${utcDay(now)}`;
+	await kv.put(key, String((await getCount(kv, key)) + 1), { expirationTtl: DAY_TTL });
+	return sub;
+}
 
-	// Generate
-	const assessment = await generateAssessment(submission, apiKey);
-	if (assessment) {
-		// Re-read to avoid overwriting messages added during generation
-		const freshData = await kv.get(`submission:${id}`);
-		const fresh: Submission = freshData ? JSON.parse(freshData) : submission;
-		fresh.assessment = assessment;
-		fresh.title = (assessment?.title as string) || null;
-		fresh.status = 'ready';
-		await kv.put(`submission:${id}`, JSON.stringify(fresh), { expirationTtl: 60 * 60 * 24 * 90 });
-		queue.shift();
-		await kv.put('queue', JSON.stringify(queue));
-		await markGenerated(kv);
-		return id;
-	} else {
-		// Failed — re-read and revert to queued so it retries next run
-		console.error(`Assessment generation failed for ${id}, will retry`);
-		const freshData = await kv.get(`submission:${id}`);
-		const fresh: Submission = freshData ? JSON.parse(freshData) : submission;
-		fresh.status = 'queued';
-		await kv.put(`submission:${id}`, JSON.stringify(fresh), { expirationTtl: 60 * 60 * 24 * 90 });
-		return null;
-	}
+/** Aeris produced a chat reply. */
+export async function completeChat(kv: KVNamespace, id: string, message: Message, now = new Date()): Promise<boolean> {
+	const sub = await loadSub(kv, id);
+	if (!sub || !sub.chatPending) return false;
+	sub.messages = [...(sub.messages || []), message];
+	sub.chatPending = false;
+	delete sub.notBefore;
+	await saveSub(kv, sub);
+	await dequeue(kv, 'chatqueue', id);
+	const key = `aeris:chat:${utcDay(now)}`;
+	await kv.put(key, String((await getCount(kv, key)) + 1), { expirationTtl: DAY_TTL });
+	return true;
+}
+
+/**
+ * Aeris could not do it (tokens low, CLI error). Put the item back and push it to tomorrow.
+ * Does not count toward the daily cap.
+ */
+export async function deferJob(kv: KVNamespace, type: 'assessment' | 'chat', id: string, now = new Date()): Promise<boolean> {
+	const sub = await loadSub(kv, id);
+	if (!sub) return false;
+	if (type === 'assessment' && sub.status === 'processing') sub.status = 'queued';
+	sub.notBefore = nextDayStart(now);
+	await saveSub(kv, sub);
+	return true;
 }

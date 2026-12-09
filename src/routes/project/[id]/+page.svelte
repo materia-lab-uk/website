@@ -8,6 +8,7 @@
   let allFiles = $state(submission.files || []);
   let newMessage = $state('');
   let sending = $state(false);
+  let awaitingReply = $state(false);
   let chatFile: File | null = $state(null);
   const githubRepo = submission.githubRepo || '';
   let chatContainer: HTMLDivElement | undefined = $state();
@@ -52,6 +53,8 @@
           if (result.aiMessage) {
             messages = [...messages, result.aiMessage];
           }
+          // Aeris writes the reply asynchronously; keep polling until it arrives.
+          awaitingReply = !!result.awaitingReply;
           newMessage = '';
           setTimeout(scrollChat, 50);
         }
@@ -63,7 +66,7 @@
 
   // Poll for updates every 15 seconds (new messages, assessment ready)
   $effect(() => {
-    if (!isPending && messages.length > 0) return; // no need to poll if assessment ready and has messages
+    if (!isPending && messages.length > 0 && !awaitingReply) return; // nothing to wait for
     const interval = setInterval(async () => {
       try {
         const res = await fetch(`/api/project/${submission.id}`);
@@ -71,6 +74,7 @@
           const data = await res.json();
           if (data.messages?.length > messages.length) {
             messages = data.messages;
+            if (messages[messages.length - 1]?.userId === 'ai') awaitingReply = false;
             setTimeout(scrollChat, 50);
           }
           // Reload page when assessment becomes ready

@@ -22,7 +22,7 @@
 - [ ] Payments via Stripe (invoicing, milestone payments)
 - [ ] Cal.com booking integration (only visible to authenticated users with an active project)
 - [ ] Email notifications when assessment is ready or new chat message received
-- [ ] Cron trigger for queue processing (Cloudflare Workers scheduled handler or external cron)
+- [x] Queue is processed by Aeris (Claude CLI) via /api/aeris/claim and /api/aeris/result, 2 assessments per day; see aeris/scripts/website_enquiries.py in /opt/materia-lab
 
 ## Content & SEO
 - [ ] Case studies / portfolio page

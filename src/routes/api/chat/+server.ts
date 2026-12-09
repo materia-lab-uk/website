@@ -1,56 +1,11 @@
 import { json, error } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import type { Submission, Message } from '$lib/server/assess';
+import { MAX_AI_CHAT_MESSAGES, addToChatQueue } from '$lib/server/assess';
 import { canSeeProject, randomId } from '$lib/server/auth';
-import Anthropic from '@anthropic-ai/sdk';
-
-const CHAT_SYSTEM_PROMPT = `You are an AI assistant for Materia Lab, a boutique engineering and technology consultancy founded by Dr Nicole Martin. You are chatting with a client who has submitted a project enquiry.
-
-Your role is to ask clarifying follow-up questions to better understand the project. The more detail you gather here, the better Nicole can prepare for the discovery call.
-
-How the process works:
-- The client has submitted a project and received an AI-generated assessment
-- This chat is for gathering additional technical detail and answering questions about the assessment
-- The next step for the client is to book a discovery call with Nicole using the link on this page
-- Nicole reads this chat before the call, so anything discussed here saves time
-- You do NOT know Nicole's schedule or availability — never promise timelines for when Nicole will respond or reach out
-- If the client asks when they can speak to Nicole, tell them to book a discovery call using the button on this page
-
-Guidelines:
-- Ask one or two focused questions at a time, not a long list
-- Dig into technical requirements, constraints, and priorities
-- If something is vague, ask for specifics
-- If you spot potential issues or risks, flag them constructively
-- Keep responses concise (2-4 sentences typically)
-- Be warm but professional
-- You can reference the project assessment if one exists
-- NEVER make up timelines, promises, or commitments on Nicole's behalf
-- NEVER say Nicole will "reach out" or "be in touch" — the client books the call themselves`;
-
-function buildChatMessages(submission: Submission) {
-	const context = `Project: ${submission.title || 'Untitled'}
-Description: ${submission.description}
-Stage: ${submission.stage || 'Not specified'}
-Budget: ${submission.budget || 'Not specified'}
-Timeline: ${submission.timeline || 'Not specified'}
-${submission.assessment ? `\nAssessment summary: ${(submission.assessment as Record<string, unknown>).summary}` : ''}`;
-
-	const messages: { role: 'user' | 'assistant'; content: string }[] = [
-		{ role: 'user', content: `[Project context]\n${context}` },
-		{ role: 'assistant', content: 'Thanks for submitting your project. I\'ve reviewed the details — let me know if you have any questions about the assessment, or I can ask some follow-up questions to help Nicole prepare a more detailed proposal.' },
-	];
-
-	for (const msg of submission.messages || []) {
-		const role = msg.userName === 'Materia Lab AI' ? 'assistant' as const : 'user' as const;
-		messages.push({ role, content: msg.content });
-	}
-
-	return messages;
-}
 
 export const POST: RequestHandler = async ({ request, platform, cookies }) => {
 	const kv = platform?.env?.SUBMISSIONS;
-	const apiKey = platform?.env?.ANTHROPIC_API_KEY;
 	if (!kv) {
 		throw error(503, 'Service unavailable');
 	}
@@ -87,40 +42,17 @@ export const POST: RequestHandler = async ({ request, platform, cookies }) => {
 
 	if (!submission.messages) submission.messages = [];
 	submission.messages.push(message);
-	await kv.put(`submission:${projectId}`, JSON.stringify(submission), { expirationTtl: 60 * 60 * 24 * 90 });
 
-	// Generate AI follow-up (non-admin messages only, max 10 AI replies per project)
-	const MAX_AI_MESSAGES = 4;
+	// The reply is written by Aeris (Claude CLI), not here. Flag it and queue it; the client
+	// page polls for it. Skipped once the project has had its quota of AI replies.
 	const aiMessageCount = submission.messages.filter((m: Message) => m.userId === 'ai').length;
-	let aiMessage: Message | null = null;
-	if (apiKey && aiMessageCount < MAX_AI_MESSAGES) {
-		try {
-			const client = new Anthropic({ apiKey });
-			const chatMessages = buildChatMessages(submission);
-
-			const response = await client.messages.create({
-				model: 'claude-haiku-4-5-20251001',
-				max_tokens: 512,
-				system: CHAT_SYSTEM_PROMPT,
-				messages: chatMessages,
-			});
-
-			const aiText = response.content[0].type === 'text' ? response.content[0].text : '';
-			if (aiText) {
-				aiMessage = {
-					id: randomId(),
-					userId: 'ai',
-					userName: 'Materia Lab AI',
-					content: aiText,
-					createdAt: new Date().toISOString(),
-				};
-				submission.messages.push(aiMessage);
-				await kv.put(`submission:${projectId}`, JSON.stringify(submission), { expirationTtl: 60 * 60 * 24 * 90 });
-			}
-		} catch (e) {
-			console.error('Chat AI error:', e);
-		}
+	const awaitingReply = submission.status === 'ready' && aiMessageCount < MAX_AI_CHAT_MESSAGES;
+	if (awaitingReply) {
+		submission.chatPending = true;
+		delete submission.notBefore;
 	}
+	await kv.put(`submission:${projectId}`, JSON.stringify(submission), { expirationTtl: 60 * 60 * 24 * 90 });
+	if (awaitingReply) await addToChatQueue(kv, projectId);
 
-	return json({ success: true, message, aiMessage });
+	return json({ success: true, message, aiMessage: null, awaitingReply });
 };
